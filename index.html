@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arya FTTH Tool v3</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f0f2f5; padding: 20px; max-width: 500px; margin: 0 auto; color: #1c1e21; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h2 { color: #0080ff; text-align: center; margin-top: 0; margin-bottom: 20px; }
+        
+        label { display: block; margin-top: 12px; font-weight: 600; font-size: 14px; color: #555; }
+        input, select { width: 100%; padding: 12px; margin-top: 5px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; font-size: 16px; background: #fafafa; }
+        input:focus, select:focus { border-color: #0080ff; outline: none; background: #fff; }
+
+        .btn-group { display: flex; gap: 10px; margin-top: 25px; }
+        button { flex: 1; padding: 14px; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        
+        .btn-calc { background-color: #0080ff; color: white; }
+        .btn-gps { background-color: #6c757d; color: white; margin-top: 5px; width: auto; padding: 8px 15px; font-size: 14px; float: right;}
+        .btn-whatsapp { background-color: #25D366; color: white; display: none; } 
+        
+        .result-box { margin-top: 20px; padding: 15px; border-radius: 8px; text-align: center; display: none; border-left: 5px solid transparent; }
+        .status-perfect { background-color: #e6fffa; color: #006644; border-left-color: #00cc88; }
+        .status-weak { background-color: #fff8e1; color: #8a6d00; border-left-color: #ffc107; }
+        .status-fail { background-color: #ffeef0; color: #b30021; border-left-color: #ff3355; }
+        
+        .big-score { font-size: 36px; font-weight: 800; display: block; margin: 10px 0; }
+        .details { font-size: 13px; color: #666; line-height: 1.4; }
+        .gps-text { font-size: 12px; color: #0080ff; margin-top: 5px; display: block; clear: both;}
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>📡 Arya Internet Tool</h2>
+    
+    <label>Customer Name / Location</label>
+    <input type="text" id="custName" placeholder="e.g. Mr. Sharma, Ward 4">
+
+    <div style="margin-top: 15px;">
+        <label style="display:inline;">GPS Coordinates</label>
+        <button class="btn-gps" onclick="getGPS()">📍 Get GPS</button>
+        <input type="text" id="gpsCoords" placeholder="Click 'Get GPS' button" readonly>
+    </div>
+
+    <label>OLT SFP Power (dBm)</label>
+    <input type="number" id="oltPower" value="5" step="0.5">
+
+    <label>Total Cable Length (KM)</label>
+    <input type="number" id="distance" value="2.5" step="0.1">
+
+    <div style="display:flex; gap:10px;">
+        <div style="flex:1;">
+            <label>Splices</label>
+            <input type="number" id="splices" value="4">
+        </div>
+        <div style="flex:1;">
+            <label>Connectors</label>
+            <input type="number" id="connectors" value="4">
+        </div>
+    </div>
+
+    <label>Splitter Stage 1</label>
+    <select id="split1">
+        <option value="0">None</option>
+        <option value="3.5">1:2 (3.5 dB)</option>
+        <option value="7.3">1:4 (7.3 dB)</option>
+        <option value="10.5" selected>1:8 (10.5 dB)</option>
+        <option value="13.5">1:16 (13.5 dB)</option>
+    </select>
+
+    <label>Splitter Stage 2</label>
+    <select id="split2">
+        <option value="0">None</option>
+        <option value="3.5">1:2 (3.5 dB)</option>
+        <option value="7.3">1:4 (7.3 dB)</option>
+        <option value="10.5" selected>1:8 (10.5 dB)</option>
+        <option value="13.5">1:16 (13.5 dB)</option>
+    </select>
+
+    <div class="btn-group">
+        <button class="btn-calc" onclick="calculate()">Calculate</button>
+        <button id="waBtn" class="btn-whatsapp" onclick="copyReport()">📋 Copy Report</button>
+    </div>
+
+    <div id="result" class="result-box">
+        <span id="statusText" style="font-weight:bold; letter-spacing:1px;"></span>
+        <span id="finalPower" class="big-score"></span>
+        <div id="lossDetails" class="details"></div>
+    </div>
+</div>
+
+<script>
+    let reportText = ""; 
+    let mapLink = "";
+
+    function getGPS() {
+        let gpsField = document.getElementById('gpsCoords');
+        gpsField.value = "Locating...";
+        
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    let lat = position.coords.latitude.toFixed(6);
+                    let long = position.coords.longitude.toFixed(6);
+                    gpsField.value = `${lat}, ${long}`;
+                    mapLink = `https://maps.google.com/?q=${lat},${long}`;
+                },
+                (error) => {
+                    gpsField.value = "Error: Allow Location Access";
+                }
+            );
+        } else {
+            gpsField.value = "GPS not supported";
+        }
+    }
+
+    function calculate() {
+        let name = document.getElementById('custName').value || "Unknown Location";
+        let gps = document.getElementById('gpsCoords').value;
+        let power = parseFloat(document.getElementById('oltPower').value) || 0;
+        let dist = parseFloat(document.getElementById('distance').value) || 0;
+        let splices = parseFloat(document.getElementById('splices').value) || 0;
+        let conns = parseFloat(document.getElementById('connectors').value) || 0;
+        let s1 = parseFloat(document.getElementById('split1').value);
+        let s2 = parseFloat(document.getElementById('split2').value);
+
+        const lossPerKm = 0.35;
+        const lossPerSplice = 0.1;
+        const lossPerConn = 0.5;
+
+        let cableLoss = dist * lossPerKm;
+        let spliceLoss = splices * lossPerSplice;
+        let connLoss = conns * lossPerConn;
+        let splitterLoss = s1 + s2;
+        
+        let totalLoss = cableLoss + spliceLoss + connLoss + splitterLoss;
+        let finalSignal = power - totalLoss;
+
+        // UI Updates
+        let resBox = document.getElementById('result');
+        let statusText = document.getElementById('statusText');
+        let waBtn = document.getElementById('waBtn');
+        
+        resBox.style.display = "block";
+        resBox.className = "result-box"; 
+        waBtn.style.display = "block"; 
+
+        let statusLabel = "";
+        if (finalSignal > -8) {
+            resBox.classList.add("status-fail");
+            statusLabel = "⚠️ HIGH SIGNAL";
+            statusText.innerText = statusLabel;
+        } else if (finalSignal >= -25) {
+            resBox.classList.add("status-perfect");
+            statusLabel = "✅ PERFECT";
+            statusText.innerText = statusLabel;
+        } else if (finalSignal >= -28) {
+            resBox.classList.add("status-weak");
+            statusLabel = "⚠️ WEAK";
+            statusText.innerText = statusLabel;
+        } else {
+            resBox.classList.add("status-fail");
+            statusLabel = "❌ NO SIGNAL";
+            statusText.innerText = statusLabel;
+        }
+
+        document.getElementById('finalPower').innerText = finalSignal.toFixed(2) + " dBm";
+        document.getElementById('lossDetails').innerText = `Loss: -${totalLoss.toFixed(2)} dB | Dist: ${dist}km`;
+
+        // Generate Report Text
+        let splitInfo = (s1 > 0 ? "1st" : "") + (s1 > 0 && s2 > 0 ? " + " : "") + (s2 > 0 ? "2nd" : "");
+        if (s1 === 0 && s2 === 0) splitInfo = "Direct";
+
+        let gpsLine = gps && gps !== "Click 'Get GPS' button" ? `\n🗺️ *Map:* ${mapLink}` : "";
+
+        reportText = `*Arya FTTH Report* 📋\n` +
+                     `📍 *Loc:* ${name}\n` +
+                     `------------------\n` +
+                     `📶 *Signal:* ${finalSignal.toFixed(2)} dBm\n` +
+                     `📊 *Status:* ${statusLabel}\n` +
+                     `📉 *Loss:* -${totalLoss.toFixed(2)} dB\n` +
+                     `------------------\n` +
+                     `⚙️ Dist: ${dist}km | Jts: ${splices}\n` +
+                     `⚙️ Split: ${splitInfo}` +
+                     gpsLine;
+    }
+
+    function copyReport() {
+        if (!reportText) return;
+        navigator.clipboard.writeText(reportText).then(() => {
+            let btn = document.getElementById('waBtn');
+            let originalText = btn.innerText;
+            btn.innerText = "✅ Copied!";
+            setTimeout(() => btn.innerText = originalText, 2000);
+        }).catch(err => {
+            alert("Could not copy automatically. Please take a screenshot.");
+        });
+    }
+</script>
+
+</body>
+</html>
